@@ -31,3 +31,29 @@ def line_side(point: tuple[float, float], start: list[float], end: list[float]) 
     return (value > 0) - (value < 0)
 
 
+@dataclass
+class PlaceState:
+    current: str = "inconnue"
+    candidate: str | None = None
+    candidate_since: float = 0.0
+
+    def update(self, observed: str, time_seconds: float, stable_seconds: float,
+               free_stable_seconds: float | None = None,
+               observed_since: float | None = None) -> str:
+        if observed not in {"libre", "occupée", "inconnue"}:
+            raise ValueError(f"État invalide : {observed}")
+        if observed == "inconnue":
+            self.current = "inconnue"
+            self.candidate = None
+            return self.current
+        if observed != self.candidate:
+            self.candidate = observed
+            self.candidate_since = observed_since if observed_since is not None else time_seconds
+        required = (free_stable_seconds if observed == "libre" and self.current == "occupée"
+                    and free_stable_seconds is not None
+                    else stable_seconds)
+        if time_seconds - self.candidate_since >= required:
+            self.current = observed
+        return self.current
+
+
