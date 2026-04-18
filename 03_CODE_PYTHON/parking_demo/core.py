@@ -57,3 +57,27 @@ class PlaceState:
         return self.current
 
 
+@dataclass
+class PlaceMotion:
+    """Report when a detected vehicle first became stationary inside one place."""
+
+    window_seconds: float = 2.0
+    points: deque[tuple[float, tuple[float, float]]] = field(default_factory=deque)
+
+    def update(self, anchor: tuple[float, float] | None, time_seconds: float,
+               tolerance_pixels: float = 8.0) -> float | None:
+        if anchor is None:
+            self.points.clear()
+            return None
+        self.points.append((time_seconds, anchor))
+        while self.points and time_seconds - self.points[0][0] > self.window_seconds:
+            self.points.popleft()
+        if not self.points or time_seconds - self.points[0][0] < self.window_seconds - 0.25:
+            return None
+        xs = [point[0] for _, point in self.points]
+        ys = [point[1] for _, point in self.points]
+        if max(xs) - min(xs) > tolerance_pixels or max(ys) - min(ys) > tolerance_pixels:
+            return None
+        return self.points[0][0]
+
+
