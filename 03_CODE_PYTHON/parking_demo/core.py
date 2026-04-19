@@ -81,3 +81,38 @@ class PlaceMotion:
         return self.points[0][0]
 
 
+@dataclass
+class PassageCounter:
+    start: list[float]
+    end: list[float]
+    enter_side: int
+    cooldown_seconds: float = 2.0
+    minimum_distance_pixels: float = 8.0
+    entries: int = 0
+    exits: int = 0
+    last_side: dict[int, int] = field(default_factory=dict)
+    last_counted: dict[int, float] = field(default_factory=dict)
+
+    def update(self, track_id: int, point: tuple[float, float], time_seconds: float) -> str | None:
+        length = hypot(self.end[0] - self.start[0], self.end[1] - self.start[1])
+        if length == 0:
+            return None
+        distance = ((self.end[0] - self.start[0]) * (point[1] - self.start[1])
+                    - (self.end[1] - self.start[1]) * (point[0] - self.start[0])) / length
+        if abs(distance) < self.minimum_distance_pixels:
+            return None
+        side = line_side(point, self.start, self.end)
+        if side == 0:
+            return None
+        previous = self.last_side.get(track_id)
+        self.last_side[track_id] = side
+        if previous is None or previous == side:
+            return None
+        if time_seconds - self.last_counted.get(track_id, float("-inf")) < self.cooldown_seconds:
+            return None
+        self.last_counted[track_id] = time_seconds
+        if side == self.enter_side:
+            self.entries += 1
+            return "entrée"
+        self.exits += 1
+        return "sortie"
