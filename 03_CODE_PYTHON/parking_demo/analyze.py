@@ -172,5 +172,71 @@ def run(video_path: Path, zones_path: Path, output_dir: Path, model_name: str,
                     events.append(event)
 
             if counter:
+                for detection in detections:
+                    if detection["id"] is not None:
+                        event = counter.update(detection["id"], detection["anchor"], time_seconds)
+                        if event:
+                            events.append({"time": round(time_seconds, 2), "kind": "passage", "direction": event,
+                                           "track_id": detection["id"]})
 
+            zone_colors = {"libre": (65, 185, 85), "occupée": (60, 75, 225), "inconnue": (0, 190, 235)}
+            for d in moving_detections:
+                x1, y1, x2, y2 = (round(v) for v in d["box"])
+                cv2.rectangle(frame, (x1, y1), (x2, y2), (255, 145, 35), 2)
+            for place in zones["places"]:
+                if place["display_polygon"] is None:
+                    continue
+                polygon = np.asarray(place["display_polygon"], dtype=np.int32)
+                color = zone_colors[current[place["id"]]]
+                cv2.polylines(frame, [polygon], True, color, 2)
+                x, y = (int(v) for v in polygon[0])
+                cv2.rectangle(frame, (x - 1, y - 17), (x + 37, y + 2), (20, 35, 55), -1)
+                cv2.putText(frame, place["id"], (x + 2, y - 3),
+                            cv2.FONT_HERSHEY_SIMPLEX, 0.42, (255, 255, 255), 1)
+            if zones["passage"]:
+                line = zones["passage"]
+                cv2.line(frame, tuple(line["start"]), tuple(line["end"]), (255, 180, 0), 3)
+            counts = {kind: sum(state == kind for state in current.values()) for kind in ("libre", "occupée", "inconnue")}
+            cv2.rectangle(frame, (0, 0), (width, 43), (20, 35, 55), -1)
+            cv2.putText(frame, f"LIBRES {counts['libre']}  OCCUPEES {counts['occupée']}  INCONNUES {counts['inconnue']}",
+                        (13, 29), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2)
+            writer.write(frame)
+            processed += 1
+            whole_second = int(time_seconds)
+            if whole_second > last_sample_second:
+                last_sample_second = whole_second
+                samples.append({"time": round(time_seconds, 2), "states": current.copy(), "counts": counts,
+                                "entries": counter.entries if counter else None,
+                                "exits": counter.exits if counter else None,
+                                "detections": len(moving_detections)})
+            if processed % 100 == 0:
+                print(f"{processed} images traitées ; vidéo à {time_seconds:.1f} s", flush=True)
+    finally:
+        source.release()
+        writer.release()
+    if not processed:
+        raise RuntimeError("Aucune image vidéo traitée")
+    browser_video = False
+    try:
+        import imageio_ffmpeg
+
+        command = [imageio_ffmpeg.get_ffmpeg_exe(), "-y", "-loglevel", "error", "-i", str(temp_video),
+                   "-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(video_output)]
+        subprocess.run(command, check=True, capture_output=True, text=True)
+        temp_video.unlink()
+        browser_video = True
+    except (ImportError, OSError, subprocess.CalledProcessError) as exc:
+        os.replace(temp_video, video_output)
+        print(f"Conversion H.264 indisponible ; le MP4 reste lisible dans VLC : {exc}")
+    result_data = {"source_name": video_path.name, "recording_start_clock": recording_start_clock,
+                   "duration_seconds": round((frame_index + 1) / fps, 2),
+                   "processed_frames": processed, "fps_source": fps, "stride": stride,
+                   "confidence": confidence, "stable_seconds": stable_seconds,
+                   "free_stable_seconds": free_stable_seconds if free_stable_seconds is not None else stable_seconds,
+                   "places": [p["id"] for p in zones["places"]], "passage_configured": counter is not None,
+                   "browser_video": browser_video,
+                   "samples": samples, "events": events,
+                   "note": "Démonstration sur vidéo enregistrée : les résultats doivent être vérifiés manuellement."}
+    (output_dir / "resultats.json").write_text(json.dumps(result_data, ensure_ascii=False, indent=2), encoding="utf-8")
+    shutil.copyfile(Path(__file__).resolve().parents[2] / "04_INTERFACE_WEB" / "index.html", output_dir / "index.html")
     return output_dir
