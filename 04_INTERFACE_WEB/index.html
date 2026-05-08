@@ -47,5 +47,37 @@
     <footer>Vision Parking · Démonstration sur vidéo enregistrée. Les résultats devront être validés sur site avant un usage opérationnel.</footer>
   </main>
   <script>
+    const $ = id => document.getElementById(id);
+    const labels = {"libre":"Libre", "occupée":"Occupée", "inconnue":"Inconnue"};
+    const classes = {"libre":"free", "occupée":"occupied", "inconnue":"unknown"};
+    let report;
+    const svgNS='http://www.w3.org/2000/svg';
+    function svgNode(tag,attrs={}) { const el=document.createElementNS(svgNS,tag); for(const [name,value] of Object.entries(attrs)) el.setAttribute(name,value); return el; }
+    function buildPlan() {
+      const svg=$('topdown'); svg.replaceChildren();
+      svg.append(svgNode('rect',{x:0,y:0,width:580,height:385,fill:'#0a1726'}));
+      for(const x of [185,375]) svg.append(svgNode('line',{x1:x,y1:68,x2:x,y2:345,stroke:'#607389','stroke-width':2,'stroke-dasharray':'10 12',opacity:.7}));
+      const rows=[['A',28,78,125,37,5],['B',218,96,125,40,6],['C',408,68,125,34,5]];
+      for(const [prefix,x,start,w,h,gap] of rows) {
+        const ids=report.places.filter(id=>id.startsWith(prefix));
+        const caption=svgNode('text',{x:x+w/2,y:start-18,fill:'#a4b7cb','text-anchor':'middle','font-size':13,'font-weight':700});
+        caption.textContent=prefix==='A'?'A · GAUCHE':prefix==='B'?'B · CENTRE':'C · DROITE'; svg.append(caption);
+        ids.forEach((id,index)=>{
+          const y=start+index*(h+gap); const group=svgNode('g',{'class':'map-slot unknown','data-place':id});
+          group.append(svgNode('polygon',{points:`${x},${y} ${x+w},${y} ${x+w},${y+h} ${x},${y+h}`}));
+          const title=svgNode('title'); title.textContent=`${id} · état inconnu`; group.append(title);
+          const label=svgNode('text',{x:x+w/2,y:y+h/2+1}); label.textContent=id; group.append(label); svg.append(group);
+        });
+      }
+    }
+    function updatePlan(states) {
+      for(const group of $('topdown').querySelectorAll('[data-place]')) {
+        const id=group.dataset.place, state=states[id]||'inconnue';
+        group.setAttribute('class',`map-slot ${classes[state]||'unknown'}`);
+        group.querySelector('title').textContent=`${id} · ${labels[state]||'Inconnue'}`;
+      }
+    }
+    function stamp(t) { const n=Math.max(0,Math.floor(t)); return `${String(Math.floor(n/60)).padStart(2,'0')}:${String(n%60).padStart(2,'0')}`; }
+  </script>
 </body>
 </html>
