@@ -78,6 +78,51 @@
       }
     }
     function stamp(t) { const n=Math.max(0,Math.floor(t)); return `${String(Math.floor(n/60)).padStart(2,'0')}:${String(n%60).padStart(2,'0')}`; }
+    function clockAt(t) {
+      if(!report.recording_start_clock) return `+${stamp(t)}`;
+      const [hour,minute,second]=report.recording_start_clock.split(':').map(Number);
+      const total=(hour*3600+minute*60+second+Math.round(t))%86400;
+      return `${String(Math.floor(total/3600)).padStart(2,'0')}:${String(Math.floor(total%3600/60)).padStart(2,'0')}:${String(total%60).padStart(2,'0')}`;
+    }
+    function renderParkingEvents() {
+      const arrivals=report.events.filter(e=>e.kind==='place' && e.state==='occupée').sort((a,b)=>a.time-b.time);
+      const nodes=arrivals.map(e=>{
+        const parked=e.parked_at_seconds ?? Math.max(0,e.time-report.stable_seconds);
+        const btn=document.createElement('button'); btn.className='event'; btn.type='button';
+        btn.setAttribute('aria-label',`${e.place} garée vers ${clockAt(parked)}, validée à ${clockAt(e.time)}. Voir dans la vidéo.`);
+        const detail=document.createElement('span');
+        const place=document.createElement('strong'); place.className='event-place'; place.textContent=e.place;
+        const sub=document.createElement('span'); sub.className='event-detail'; sub.textContent='Stationnement estimé · heure caméra';
+        detail.append(place,sub);
+        const time=document.createElement('time'); time.textContent=clockAt(parked);
+        const valid=document.createElement('small'); valid.textContent=`Validée à ${clockAt(e.time)}`; time.append(valid);
+        btn.append(detail,time);
+        btn.addEventListener('click',()=>{$('video').currentTime=Math.max(0,parked-3);$('video').play();});
+        return btn;
+      });
+      if(!nodes.length) { const empty=document.createElement('div'); empty.className='empty'; empty.textContent='Aucune arrivée filmée dans cet extrait.'; nodes.push(empty); }
+      const already=Object.entries(report.samples[0].states).filter(([,state])=>state==='occupée').map(([id])=>id);
+      if(already.length) { const note=document.createElement('div'); note.className='initial-note'; note.textContent=`Déjà garées à ${clockAt(0)} : ${already.join(', ')}. Leur heure d’arrivée n’est pas visible dans cet extrait.`; nodes.push(note); }
+      $('events').replaceChildren(...nodes);
+    }
+    function sampleAt(t) { let lo=0,hi=report.samples.length-1,found=0; while(lo<=hi) { const mid=(lo+hi)>>1; if(report.samples[mid].time<=t) { found=mid;lo=mid+1; } else hi=mid-1; } return report.samples[found]; }
+    function spaceNode(id,state) { const el=document.createElement('div'); el.className=`space ${classes[state]||'unknown'}`; const name=document.createElement('div'); name.className='id'; name.textContent=id; const status=document.createElement('div'); status.className='status'; const dot=document.createElement('i'); dot.className='dot'; const word=document.createElement('span'); word.textContent=labels[state]||'Inconnue'; status.append(dot,word); el.append(name,status); return el; }
+    function render() {
+      if(!report?.samples?.length) return; const t=$('video').currentTime, s=sampleAt(t);
+      $('clock').textContent=`${stamp(t)} / ${stamp(report.duration_seconds)}`; $('total').textContent=report.places.length; $('free').textContent=s.counts.libre; $('occupied').textContent=s.counts['occupée']; $('unknown').textContent=s.counts.inconnue;
+      $('vehicles').textContent=`${s.detections} véhicule${s.detections>1?'s':''} dans l'allée`;
+      updatePlan(s.states);
+      const groups=document.createDocumentFragment();
+      for(const [prefix,title] of [['A','Rangée gauche'],['B','Rangée centrale'],['C','Rangée droite']]) { const ids=report.places.filter(id=>id.startsWith(prefix)); if(!ids.length) continue; const section=document.createElement('div'); section.className='group'; const head=document.createElement('div'); head.className='group-title'; const label=document.createElement('span'); label.textContent=title; const count=document.createElement('small'); count.textContent=`${ids.length} places`; head.append(label,count); const list=document.createElement('div'); list.className='spaces'; list.replaceChildren(...ids.map(id=>spaceNode(id,s.states[id]||'inconnue'))); section.append(head,list); groups.append(section); }
+      $('groups').replaceChildren(groups);
+    }
+    fetch('resultats.json?v=ip7-18-8').then(r=>{if(!r.ok) throw Error('Résultats indisponibles');return r.json();}).then(data=>{report=data;$('source').textContent=`Source : ${data.source_name}`;buildPlan();renderParkingEvents();render();$('video').addEventListener('timeupdate',render);$('video').addEventListener('seeked',render);$('video').addEventListener('loadedmetadata',()=>{const requested=Number(new URLSearchParams(location.search).get('t'));$('video').currentTime=Number.isFinite(requested)?Math.max(0,Math.min(requested,data.duration_seconds-1)):0;render();},{once:true});}).catch(err=>{$('source').textContent=err.message;});
   </script>
 </body>
 </html>
+
+
+
+
+
+
