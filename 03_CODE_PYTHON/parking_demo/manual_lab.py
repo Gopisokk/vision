@@ -220,6 +220,124 @@ class ManualLab:
         self.time_var.set(min(max(0, self.time_var.get() + delta), self.duration - 0.25))
         self.load_frame()
 
+    def detect(self) -> None:
+        if self.frame is None:
+            return
+        self.status_var.set("YOLO analyse cette image…")
+        self.root.update_idletasks()
+        try:
+            if self.model is None:
+                from ultralytics import YOLO
+                self.model = YOLO(str(MODEL))
+            confidence = min(0.9, max(0.1, float(self.conf_var.get())))
+            result = self.model.predict(self.frame, conf=confidence, classes=VEHICLE_CLASSES, verbose=False)[0]
+            self.detections = []
+            for box in result.boxes:
+                x1, y1, x2, y2 = [float(n) for n in box.xyxy[0].tolist()]
+                cls = int(box.cls[0])
+                self.detections.append((x1, y1, x2, y2, result.names[cls], float(box.conf[0])))
+            self.show_yolo_var.set(True)
+            self.count_label.configure(text=f"YOLO : {len(self.detections)} véhicules détectés sur cette image")
+            self.status_var.set("Rectangles bleus = détections YOLO, y compris hors des 18 places. Ce test ne calcule pas l'occupation.")
+            self.draw()
+        except Exception as exc:
+            messagebox.showerror("Erreur YOLO", str(exc))
+            self.status_var.set("La détection YOLO a échoué.")
+
+    def selected(self) -> dict | None:
+        return next((p for p in self.config["places"] if p["id"] == self.place_var.get()), None)
+
+    def on_place_selected(self) -> None:
+        place = self.selected()
+        if place is not None:
+            self.observable_var.set(bool(place.get("observable", True)))
+        self.draw()
+
+    def remember(self) -> None:
+        self.undo_stack.append(copy.deepcopy(self.config))
+        self.undo_stack = self.undo_stack[-30:]
+
+    def undo(self) -> None:
+        if not self.undo_stack:
+            self.status_var.set("Aucune modification à annuler.")
+            return
+        self.config = self.undo_stack.pop()
+        self.on_place_selected()
+        self.status_var.set("Dernière modification annulée. Enregistrez pour conserver cet état.")
+
+    def reset_place(self) -> None:
+        place = self.selected()
+        if place is None:
+            return
+        original = json.loads(DEFAULT_ZONES.read_text(encoding="utf-8"))
+        source = next((p for p in original["places"] if p["id"] == place["id"]), None)
+        if source is None:
+            return
+        self.remember()
+        place.clear()
+        place.update(copy.deepcopy(source))
+        self.on_place_selected()
+        self.status_var.set(f"{place['id']} rétablie depuis la configuration initiale.")
+
+    def toggle_observable(self) -> None:
+        place = self.selected()
+        if place is not None:
+            self.remember()
+            place["observable"] = bool(self.observable_var.get())
+            self.status_var.set(f"{place['id']} : {'observable' if place['observable'] else 'inconnue si non visible'}. Enregistrez l'essai.")
+            self.draw()
+
+    def points(self) -> list:
+        place = self.selected()
+        if place is None:
+            return []
+        key = self.polygon_var.get()
+        if key == "display_polygon" and key not in place:
+            place[key] = [p.copy() for p in place["polygon"]]
+        return place[key]
+
+    def to_canvas(self, point: list | tuple) -> tuple[float, float]:
+        x = float(point[0]) * self.frame_w / self.config["reference_width"]
+        y = float(point[1]) * self.frame_h / self.config["reference_height"]
+        return self.offset_x + (x - self.view_x) * self.scale, self.offset_y + (y - self.view_y) * self.scale
+
+    def from_canvas(self, x: float, y: float) -> list[int]:
+        px = (x - self.offset_x) / self.scale + self.view_x
+        py = (y - self.offset_y) / self.scale + self.view_y
+        return [int(max(0, min(self.config["reference_width"] - 1, px * self.config["reference_width"] / self.frame_w))),
+                int(max(0, min(self.config["reference_height"] - 1, py * self.config["reference_height"] / self.frame_h)))]
+
+    def draw(self) -> None:
+        if self.frame is None:
+            return
+        canvas = self.canvas
+        cw, ch = max(canvas.winfo_width(), 2), max(canvas.winfo_height(), 2)
+        zoom = {"1×": 1, "1,5×": 1.5, "2×": 2, "3×": 3}.get(self.zoom_var.get(), 1)
+        view_w = max(1, int(self.frame_w / zoom))
+        view_h = max(1, int(self.frame_h / zoom))
+        place = self.selected()
+        if place and zoom > 1:
+            polygon = place.get(self.polygon_var.get(), place["polygon"])
+            cx = sum(p[0] for p in polygon) / len(polygon) * self.frame_w / self.config["reference_width"]
+            cy = sum(p[1] for p in polygon) / len(polygon) * self.frame_h / self.config["reference_height"]
+            self.view_x = max(0, min(self.frame_w - view_w, int(cx - view_w / 2)))
+            self.view_y = max(0, min(self.frame_h - view_h, int(cy - view_h / 2)))
+        else:
+            self.view_x = self.view_y = 0
+        self.scale = min(cw / view_w, ch / view_h)
+        w, h = max(1, round(view_w * self.scale)), max(1, round(view_h * self.scale))
+        self.offset_x, self.offset_y = (cw - w) / 2, (ch - h) / 2
+        cropped = self.frame[self.view_y:self.view_y + view_h, self.view_x:self.view_x + view_w]
+        rgb = cv2.cvtColor(cropped, cv2.COLOR_BGR2RGB)
+        img = Image.fromarray(rgb).resize((w, h), Image.Resampling.BILINEAR)
+        self.photo = ImageTk.PhotoImage(img)
+        canvas.delete("all")
+        canvas.create_image(self.offset_x, self.offset_y, image=self.photo, anchor="nw")
+        if self.show_yolo_var.get():
+            for x1, y1, x2, y2, label, confidence in self.detections:
+                a = (self.offset_x + (x1 - self.view_x) * self.scale, self.offset_y + (y1 - self.view_y) * self.scale)
+                b = (self.offset_x + (x2 - self.view_x) * self.scale, self.offset_y + (y2 - self.view_y) * self.scale)
+                canvas.create_rectangle(*a, *b, outline="#14a7ff", width=2)
 
     def draw(self) -> None:
         pass
