@@ -338,6 +338,124 @@ class ManualLab:
                 a = (self.offset_x + (x1 - self.view_x) * self.scale, self.offset_y + (y1 - self.view_y) * self.scale)
                 b = (self.offset_x + (x2 - self.view_x) * self.scale, self.offset_y + (y2 - self.view_y) * self.scale)
                 canvas.create_rectangle(*a, *b, outline="#14a7ff", width=2)
+                canvas.create_text(a[0] + 3, max(10, a[1] - 8), text=f"{label} {confidence:.2f}", fill="#14a7ff", anchor="w", font=("Segoe UI Semibold", 9))
+        key = self.polygon_var.get()
+        for place in self.config["places"]:
+            chosen = place["id"] == self.place_var.get()
+            if not chosen and not self.show_all_var.get():
+                continue
+            polygon = place.get(key, place["polygon"])
+            if len(polygon) < 3:
+                continue
+            xy = [coord for point in polygon for coord in self.to_canvas(point)]
+            color = "#ffd446" if chosen else "#4be299"
+            thickness = max(1, min(8, self.line_var.get()))
+            canvas.create_polygon(*xy, fill="", outline="#10222e", width=thickness + (4 if chosen else 2))
+            canvas.create_polygon(*xy, fill="", outline=color, width=thickness + (1 if chosen else 0))
+            x, y = self.to_canvas(polygon[0])
+            canvas.create_text(x + 3, y - 7, text=place["id"], anchor="sw", fill=color, font=("Segoe UI Semibold", 10 if chosen else 8))
+            if chosen:
+                for point in polygon:
+                    px, py = self.to_canvas(point)
+                    canvas.create_oval(px - 7, py - 7, px + 7, py + 7, fill="#ffd446", outline="#10222e", width=2)
+        if self.drawing:
+            if len(self.draft) > 1:
+                coords = [coord for point in self.draft for coord in self.to_canvas(point)]
+                canvas.create_line(*coords, fill="#ffd446", width=3)
+            for point in self.draft:
+                x, y = self.to_canvas(point)
+                canvas.create_oval(x - 5, y - 5, x + 5, y + 5, fill="#ffd446")
 
-    def draw(self) -> None:
-        pass
+    def closest_vertex(self, x: float, y: float) -> int | None:
+        for i, point in enumerate(self.points()):
+            px, py = self.to_canvas(point)
+            if (px - x) ** 2 + (py - y) ** 2 < 13 ** 2:
+                return i
+        return None
+
+    def on_down(self, event) -> None:
+        if self.drawing:
+            self.draft.append(self.from_canvas(event.x, event.y))
+            self.draw()
+            return
+        self.drag_index = self.closest_vertex(event.x, event.y)
+        if self.drag_index is not None:
+            self.remember()
+
+    def on_drag(self, event) -> None:
+        if self.drag_index is not None and not self.drawing:
+            self.points()[self.drag_index] = self.from_canvas(event.x, event.y)
+            self.draw()
+
+    def on_up(self, _event) -> None:
+        self.drag_index = None
+
+    def on_double(self, event) -> None:
+        if self.drawing or self.closest_vertex(event.x, event.y) is not None:
+            return
+        points = self.points()
+        if len(points) < 2:
+            return
+        best_index, best_dist = None, 20 ** 2
+        for i, a in enumerate(points):
+            b = points[(i + 1) % len(points)]
+            ax, ay = self.to_canvas(a)
+            bx, by = self.to_canvas(b)
+            dx, dy = bx - ax, by - ay
+            t = max(0, min(1, ((event.x - ax) * dx + (event.y - ay) * dy) / (dx * dx + dy * dy or 1)))
+            dist = (event.x - ax - t * dx) ** 2 + (event.y - ay - t * dy) ** 2
+            if dist < best_dist:
+                best_index, best_dist = i + 1, dist
+        if best_index is not None:
+            self.remember()
+            points.insert(best_index, self.from_canvas(event.x, event.y))
+            self.draw()
+
+    def on_right(self, event) -> None:
+        if self.drawing:
+            if self.draft:
+                self.draft.pop()
+                self.draw()
+            return
+        index = self.closest_vertex(event.x, event.y)
+        points = self.points()
+        if index is not None and len(points) > 3:
+            self.remember()
+            points.pop(index)
+            self.draw()
+
+    def begin_redraw(self) -> None:
+        self.drawing = True
+        self.draft = []
+        self.status_var.set(f"Cliquez au moins 3 points pour {self.place_var.get()}, puis « Terminer le contour ».")
+        self.draw()
+
+    def finish_redraw(self) -> None:
+        if not self.drawing:
+            return
+        if len(self.draft) < 3:
+            messagebox.showwarning("Contour incomplet", "Il faut au moins 3 points.")
+            return
+        self.remember()
+        self.points()[:] = self.draft
+        self.drawing = False
+        self.draft = []
+        self.status_var.set("Nouveau contour prêt. Enregistrez l'essai pour conserver le changement.")
+        self.draw()
+
+    def save(self) -> None:
+        MANUAL_ZONES.write_text(json.dumps(self.config, ensure_ascii=False, indent=2), encoding="utf-8")
+        self.zone_path = MANUAL_ZONES
+        self.zone_label.configure(text=MANUAL_ZONES.name)
+        self.status_var.set(f"Essai enregistré : {MANUAL_ZONES}")
+        messagebox.showinfo("Polygones enregistrés", f"Copie d'essai créée :\n{MANUAL_ZONES}\n\nLa configuration du tableau de bord reste intacte.")
+
+
+def main() -> None:
+    root = tk.Tk()
+    ManualLab(root)
+    root.mainloop()
+
+
+if __name__ == "__main__":
+    main()
