@@ -72,3 +72,40 @@ Each monitored space transitions across three confirmed states (plus a visual ai
 - **Occupied (`occupée` — Red)**: A vehicle's bottom-center anchor remains inside the polygon, stabilizes within a pixel tolerance window (`PlaceMotion`, default 2.0 s window), and stays confirmed for `--stable-sec` seconds (e.g. `8.0 s` in the IP7 demo).
 - **Unknown (`inconnue` — Yellow)**: Marked `observable: false` in the zone JSON (e.g. heavily occluded spot `C07`).
 - **Aisle Traffic (Blue bounding box)**: Vehicles inside `movement_roi` that are not parked inside any spot polygon.
+
+---
+
+## Evaluated Video Benchmarks
+
+| Metric / Setting | Scenario 1: IP7 Camera (18 Spots) | Scenario 2: Outdoor 4K CCTV (101 Spots) |
+|---|---|---|
+| **Source Video** | `01_VIDEO_SOURCE/video_ip7_10_minutes.mp4` | `01_VIDEO_SOURCE/parking_cctv_vision.mp4` |
+| **Zone Config** | `02_POLYGONES/places_18.json` | `02_POLYGONES/places_cctv_101.json` |
+| **Resolution** | `1280 × 960` @ 25 FPS (10 min clip) | `3840 × 2160` @ 25/30 FPS (15 s clip) |
+| **Capacity Split** | Zone A: 6, Zone B: 5, Zone C: 7 | Zone A: 31, Zone B: 39, Zone C: 31 |
+| **Snapshot Counts** | 5 Occupied, 12 Available, 1 Unknown | 22 Occupied, 79 Available, 0 Unknown |
+| **Output Directory** | `05_RESULTATS_DEMO/` | `08_RESULTATS_NOUVELLE_VIDEO/` |
+| **Local Port / Script** | `8001` (`OUVRIR_TABLEAU_DE_BORD.cmd`) | `8002` (`OUVRIR_NOUVEAU_PARKING.cmd`) |
+
+---
+
+## Project Structure
+
+```text
+vision/
+├── 01_VIDEO_SOURCE/               # Input MP4 streams for analysis and calibration
+├── 02_POLYGONES/                  # Calibrated JSON polygon definitions (18-spot, 101-spot, PKLot ref)
+├── 03_CODE_PYTHON/
+│   └── parking_demo/              # Core Python package (CLI, detector, GUI lab, HTTP server)
+├── 04_INTERFACE_WEB/              # Master HTML/CSS/JS dashboard template
+├── 05_RESULTATS_DEMO/             # Precomputed 18-spot IP7 results, video, plan, and dashboard
+├── 06_DOCUMENTS/                  # Technical summary PDF and demonstration notes
+├── 07_MODELE_YOLO/                # Pretrained Ultralytics YOLO weights (yolo26n.pt)
+├── 08_RESULTATS_NOUVELLE_VIDEO/   # Precomputed 101-spot outdoor CCTV results and dashboard
+├── 09_HEBERGEMENT_DEMO/           # Password-protected Flask app & Vercel deployment setup
+├── docs/                          # Static web mirror for GitHub Pages
+├── tests/                         # Unit and data-integrity tests
+├── *.cmd                          # Windows one-click setup, dashboard, lab, and demo launchers
+├── requirements.txt               # Core Python dependencies
+└── README.md
+```
