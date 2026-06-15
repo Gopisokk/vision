@@ -109,3 +109,102 @@ vision/
 ├── requirements.txt               # Core Python dependencies
 └── README.md
 ```
+
+---
+
+## Getting Started
+
+### Prerequisites
+
+- **Python 3.13** (or Python 3.10+)
+- **Git**
+
+### Installation
+
+```bash
+git clone https://github.com/Gopisokk/vision.git
+cd vision
+
+python -m venv .venv
+
+# Windows
+.venv\Scripts\activate
+# Linux / macOS
+source .venv/bin/activate
+
+pip install --upgrade pip
+pip install -r requirements.txt
+```
+
+On Windows, you can also double-click `INSTALLER_OUTILS.cmd` to create `.venv` and install all dependencies automatically.
+
+---
+
+## Usage
+
+### 1. Serve Precomputed Web Dashboards
+
+Launch the **18-spot IP7 dashboard** on port `8001` (or double-click `OUVRIR_TABLEAU_DE_BORD.cmd`):
+
+```bash
+set PYTHONPATH=03_CODE_PYTHON
+python -m parking_demo serve --dir 05_RESULTATS_DEMO --port 8001
+```
+
+Launch the **101-spot outdoor CCTV dashboard** on port `8002` (or double-click `OUVRIR_NOUVEAU_PARKING.cmd`):
+
+```bash
+set PYTHONPATH=03_CODE_PYTHON
+python -m parking_demo serve --dir 08_RESULTATS_NOUVELLE_VIDEO --port 8002
+```
+
+### 2. Open the Visual Calibration Lab
+
+Inspect YOLO detections, drag polygon vertices, zoom into spaces, and export experimental zone configurations (or double-click `OUVRIR_ATELIER.cmd`):
+
+```bash
+set PYTHONPATH=03_CODE_PYTHON
+python -m parking_demo.manual_lab
+```
+
+### 3. Run Full Video Analysis
+
+Generate annotated video, `resultats.json`, and dashboard assets from scratch:
+
+```bash
+set PYTHONPATH=03_CODE_PYTHON
+python -m parking_demo analyze \
+  --video "01_VIDEO_SOURCE/video_ip7_10_minutes.mp4" \
+  --zones "02_POLYGONES/places_18.json" \
+  --out-dir "05_RESULTATS_DEMO" \
+  --model "07_MODELE_YOLO/yolo26n.pt" \
+  --stride 1 \
+  --confidence 0.25 \
+  --stable-sec 8 \
+  --free-stable-sec 8 \
+  --recording-start 09:44:46
+```
+
+### 4. Protected Cloud Demo (`09_HEBERGEMENT_DEMO/`)
+
+For hosting a login-gated preview (local port `8010` or Vercel serverless):
+
+- Uses `werkzeug.security` (`scrypt`) password hashes via `PARKING_PASSWORD_HASH` and session protection via `SECRET_KEY`.
+- Streams `video_annotee.mp4` in authenticated 2 MiB byte-range chunks.
+- See [09_HEBERGEMENT_DEMO/README_DEPLOIEMENT.md](09_HEBERGEMENT_DEMO/README_DEPLOIEMENT.md) for deployment instructions.
+
+---
+
+## Running Tests
+
+Verify polygon calibration files, precomputed result integrity, dashboard HTML presence, and core geometric/temporal logic:
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+---
+
+## Author
+
+- **Gopi Rk** ([@Gopisokk](https://github.com/Gopisokk)) — `gopi030506@gmail.com`
